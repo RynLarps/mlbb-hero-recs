@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hero Recs</title>
+<style>
+  :root { --bg:#fff; --fg:#111; --mute:#777; --line:#e3e3e3; --card:#f6f6f6; --acc:#2463eb; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#111; --fg:#eee; --mute:#888; --line:#2a2a2a; --card:#1a1a1a; --acc:#6b9bff; }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, -apple-system, sans-serif; }
+  main { max-width:860px; margin:0 auto; padding:32px 20px 60px; }
+  h1 { font-size:22px; margin:0 0 4px; }
+  h2 { font-size:15px; margin:28px 0 10px; }
+  .sub, .mute { color:var(--mute); }
+  .sub { margin:0 0 20px; }
+  .liked { display:flex; gap:10px; min-height:64px; align-items:center; flex-wrap:wrap; }
+  .chip { display:flex; align-items:center; gap:8px; padding:4px 10px 4px 4px; border:1px solid var(--line); border-radius:999px; cursor:pointer; background:none; color:inherit; font:inherit; }
+  .chip img { width:36px; height:36px; border-radius:50%; }
+  .chip:hover { border-color:var(--fg); }
+  .roles { display:flex; gap:6px; flex-wrap:wrap; }
+  .roles button { padding:5px 12px; border:1px solid var(--line); border-radius:999px; background:none; color:inherit; font:inherit; cursor:pointer; }
+  .roles button.on { background:var(--fg); color:var(--bg); border-color:var(--fg); }
+  .recs { display:grid; grid-template-columns:repeat(auto-fill, minmax(250px, 1fr)); gap:10px; }
+  .rec { display:flex; gap:12px; padding:12px; background:var(--card); border-radius:10px; align-items:center; }
+  .rec img { width:56px; height:56px; border-radius:8px; flex:none; }
+  .rec b { display:block; }
+  .rec small { display:block; color:var(--mute); font-size:13px; }
+  .bar { height:4px; background:var(--line); border-radius:2px; margin-top:6px; }
+  .bar i { display:block; height:100%; background:var(--acc); border-radius:2px; }
+  input { width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:inherit; font:inherit; margin-bottom:12px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(76px, 1fr)); gap:8px; }
+  .hero { background:none; border:2px solid transparent; border-radius:10px; padding:4px; cursor:pointer; color:inherit; font:12px/1.2 inherit; text-align:center; }
+  .hero img { width:100%; aspect-ratio:1; border-radius:8px; display:block; margin-bottom:4px; }
+  .hero:hover { border-color:var(--line); }
+  .hero.sel { border-color:var(--acc); }
+  .hero.none { opacity:.4; }
+  footer { margin-top:40px; font-size:13px; color:var(--mute); }
+  footer a { color:inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Hero Recs</h1>
+  <p class="sub">Pick up to 3 heroes you like. You get heroes that pro players with the same picks also play.</p>
+
+  <div class="liked" id="liked"></div>
+
+  <h2>Try these</h2>
+  <div class="roles" id="roles"></div>
+  <p class="mute" id="note"></p>
+  <div class="recs" id="recs"></div>
+
+  <h2>All heroes</h2>
+  <input id="q" placeholder="Search heroes" autocomplete="off">
+  <div class="grid" id="grid"></div>
+
+  <footer>
+    Based on <span id="games"></span> MPL PH, ID and MY games (seasons 16 to 18) from
+    <a href="https://liquipedia.net/mobilelegends">Liquipedia</a> (CC BY-SA 3.0).
+    Hero art &copy; Moonton, used for a non-commercial fan tool.
+  </footer>
+</main>
+
+<script src="recs.js"></script>
+<script>
+const R = window.RECS;
+const MAX = 3;
+const ROLES = ["any", "exp", "jungle", "mid", "gold", "roam"];
+const ROLE_NAME = { any: "Any role", exp: "EXP", jungle: "Jungle", mid: "Mid", gold: "Gold", roam: "Roam" };
+const byName = Object.fromEntries(R.heroes.map(h => [h.n, h]));
+const sim = {};
+for (const [a, list] of Object.entries(R.sim)) {
+  sim[a] = Object.fromEntries(list);
+}
+
+let liked = [];
+let role = "any";
+
+const $ = id => document.getElementById(id);
+const title = n => n.replace(/\b\w/g, c => c.toUpperCase());
+const pic = n => `heroes/${n.replace(/[^a-z0-9]/g, "")}.png`;
+const roleText = h => h.r.map(r => ROLE_NAME[r]).join(" / ");
+
+function recommend() {
+  const known = liked.filter(n => sim[n]);
+  if (!known.length) return [];
+  const out = [];
+  for (const h of R.heroes) {
+    if (liked.includes(h.n) || !sim[h.n] || h.p < 10) continue;  // skip heroes with too few pro games to trust
+    if (role !== "any" && !h.r.includes(role)) continue;
+    let total = 0, best = null, bestS = -1;
+    for (const l of known) {
+      const s = sim[l][h.n] || 0;
+      total += s;
+      if (s > bestS) { bestS = s; best = l; }
+    }
+    out.push({ h, score: total / known.length, because: best });
+  }
+  return out.sort((a, b) => b.score - a.score).slice(0, 6);
+}
+
+function render() {
+  $("liked").innerHTML = liked.length
+    ? liked.map(n => `<button class="chip" data-n="${n}" title="Remove"><img src="${pic(n)}" alt="">${title(n)} &times;</button>`).join("")
+    : `<span class="mute">No heroes picked yet. Tap some below.</span>`;
+
+  $("roles").innerHTML = ROLES.map(r => `<button data-r="${r}" class="${r === role ? "on" : ""}">${ROLE_NAME[r]}</button>`).join("");
+
+  const recs = recommend();
+  const top = recs.length ? recs[0].score : 1;
+  if (!liked.length) $("note").textContent = "Pick a hero to get recommendations.";
+  else if (!liked.some(n => sim[n])) $("note").textContent = "No pro games for these heroes yet, so there's nothing to compare. Try another one.";
+  else $("note").textContent = "";
+  $("recs").innerHTML = recs.map(({ h, score, because }) => `
+    <div class="rec">
+      <img src="${pic(h.n)}" alt="">
+      <div style="flex:1;min-width:0">
+        <b>${title(h.n)}</b>
+        <small>${roleText(h)} &middot; ${h.p} pro picks, ${Math.round(100 * h.w / h.p)}% wins</small>
+        <small>Because you like ${title(because)}</small>
+        <div class="bar"><i style="width:${Math.round(100 * score / top)}%"></i></div>
+      </div>
+    </div>`).join("");
+
+  const q = $("q").value.trim().toLowerCase();
+  $("grid").innerHTML = R.heroes
+    .filter(h => !q || h.n.includes(q))
+    .map(h => `<button class="hero ${liked.includes(h.n) ? "sel" : ""} ${sim[h.n] ? "" : "none"}" data-n="${h.n}"
+        title="${sim[h.n] ? roleText(h) : "No pro games yet"}"><img src="${pic(h.n)}" alt="" loading="lazy">${title(h.n)}</button>`).join("");
+}
+
+function toggle(n) {
+  if (liked.includes(n)) liked = liked.filter(x => x !== n);
+  else if (liked.length < MAX) liked.push(n);
+  else liked = [...liked.slice(1), n];
+  render();
+}
+
+$("games").textContent = R.games.toLocaleString();
+$("grid").onclick = e => { const b = e.target.closest(".hero"); if (b) toggle(b.dataset.n); };
+$("liked").onclick = e => { const b = e.target.closest(".chip"); if (b) toggle(b.dataset.n); };
+$("roles").onclick = e => { const b = e.target.closest("button"); if (b) { role = b.dataset.r; render(); } };
+$("q").oninput = render;
+render();
+</script>
+</body>
+</html>
